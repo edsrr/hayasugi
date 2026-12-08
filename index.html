@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ハヤヤスメーター</title>
-<meta name="claude:search" content="架空のタクシー会社「ハヤヤス交通」のタクシーメーターです。賃走・支払・空車のボタンで操作し、GPSまたはデモ走行で距離と時間から運賃を計算して、領収書を表示します。黒いパネルに赤く光る料金表示と黄色い社名帯がある、車載メーター風の見た目です。">
+<meta name="claude:search" content="架空のタクシー会社「ハヤヤス交通」のタクシーメーターです。賃走・支払・空車のボタンで操作し、GPSまたはデモ走行で距離と時間から運賃を計算して、領収書を表示します。領収書は画像にしてiPhoneの共有メニューで送ったり、文字でコピーしたりできます。黒いパネルに赤く光る料金表示と黄色い社名帯がある、車載メーター風の見た目です。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=M+PLUS+1p:wght@500;800&display=swap" rel="stylesheet">
 <style>
@@ -128,6 +128,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "M PLUS 1p",sy
 .card .row{display:flex;gap:8px;margin-top:16px}
 .card button{flex:1;height:48px;border-radius:10px;border:2px solid #111;background:#fff;font:800 16px "M PLUS 1p",sans-serif;cursor:pointer}
 .card button.pri{background:#111;color:#ffc400}
+.card button.share{background:#ffc400;border-color:#ffc400;height:54px;font-size:18px}
+.card .msg{font-size:13px;color:#444;margin-top:8px;min-height:1em}
+.card .pic{display:block;width:100%;margin-top:10px;border-radius:6px;-webkit-touch-callout:default}
 </style>
 <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
 <div class="card" id="mCard"></div>
@@ -262,8 +265,86 @@ function showReceipt(){
   <dt>迎車料金</dt><dd>0円</dd>${night()?'<dt>深夜割増</dt><dd>2割増</dd>':''}</dl>
   <div class="tot"><span>合計</span><span>¥${yen(fare())}</span></div>
   <div class="sub" style="margin-top:8px">※架空のタクシー会社です</div>
+  <div class="row"><button class="share" id="mShare">レシートを共有</button></div>
+  <div class="row" style="margin-top:8px"><button id="mCopy">文字でコピー</button><button id="mImg">画像を表示</button></div>
+  <div class="msg" id="mMsg" aria-live="polite"></div>
+  <div id="mPic"></div>
   <div class="row"><button id="mClose">閉じる</button><button class="pri" id="mVac">空車にする</button></div>`);
+  receipt={start:S.startClock,end:S.payClock,dist:S.dist,sec:s,night:night(),fare:fare()};
   $('mClose').onclick=closeModal;$('mVac').onclick=doReset;
+  $('mShare').onclick=shareReceipt;$('mCopy').onclick=copyReceipt;$('mImg').onclick=showImage;
+}
+
+// ---------- レシート共有 ----------
+let receipt=null,dl=null;
+if(window.claude&&claude.use)claude.use('downloads').then(d=>{dl=d}).catch(()=>{});
+const msg=t=>{const m=$('mMsg');if(m)m.textContent=t};
+const fileName=()=>{const d=new Date(receipt.end),p=n=>String(n).padStart(2,'0');return `hayayasu-receipt-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.png`};
+function receiptPlain(){
+  const r=receipt;
+  return ['【領収書】ハヤヤス交通 〜安い！速い！〜',
+    '乗車 '+fmt(r.start),'降車 '+fmt(r.end),
+    '距離 '+(r.dist/1000).toFixed(2)+' km','時間 '+Math.floor(r.sec/60)+'分'+String(r.sec%60).padStart(2,'0')+'秒',
+    '迎車料金 0円'].concat(r.night?['深夜割増 2割増']:[]).concat(['合計 ¥'+yen(r.fare),'※架空のタクシー会社です']).join('\n');
+}
+async function drawReceipt(){
+  try{await document.fonts.ready}catch(e){}
+  const r=receipt,W=720,lines=[['乗車',fmt(r.start)],['降車',fmt(r.end)],['距離',(r.dist/1000).toFixed(2)+' km'],
+    ['時間',Math.floor(r.sec/60)+'分'+String(r.sec%60).padStart(2,'0')+'秒'],['迎車料金','0円']];
+  if(r.night)lines.push(['深夜割増','2割増']);
+  const H=560+lines.length*54,c=document.createElement('canvas');c.width=W;c.height=H;
+  const x=c.getContext('2d'),F='"M PLUS 1p",sans-serif';
+  x.fillStyle='#1b1c1f';x.fillRect(0,0,W,H);
+  // 紙（下はギザギザ）
+  x.fillStyle='#fbfaf6';x.beginPath();x.moveTo(40,30);x.lineTo(W-40,30);x.lineTo(W-40,H-50);
+  for(let i=W-40;i>40;i-=20){x.lineTo(i-10,H-34);x.lineTo(i-20,H-50)}x.closePath();x.fill();
+  // 社名帯
+  x.fillStyle='#ffc400';x.fillRect(40,30,W-80,96);
+  for(let i=0;i<(W-80)/16;i++){x.fillStyle=i%2?'#ffc400':'#111';x.fillRect(40+i*16,126,16,8);x.fillStyle=i%2?'#111':'#ffc400';x.fillRect(40+i*16,134,16,8)}
+  x.fillStyle='#000';x.textAlign='center';x.font='800 44px '+F;x.fillText('ハヤヤス交通',W/2,92);
+  x.fillStyle='#111';x.font='800 40px '+F;x.fillText('領　収　書',W/2,206);
+  x.font='500 20px '+F;x.fillStyle='#555';x.fillText('〜安い！速い！〜',W/2,240);
+  let y=290;x.strokeStyle='#999';x.setLineDash([8,6]);x.beginPath();x.moveTo(80,y-20);x.lineTo(W-80,y-20);x.stroke();
+  x.font='500 26px '+F;
+  for(const [k,v] of lines){y+=22;x.textAlign='left';x.fillStyle='#555';x.fillText(k,90,y);x.textAlign='right';x.fillStyle='#111';x.fillText(v,W-90,y);y+=32}
+  x.beginPath();x.moveTo(80,y);x.lineTo(W-80,y);x.stroke();x.setLineDash([]);
+  y+=70;x.textAlign='left';x.font='800 34px '+F;x.fillText('合計',90,y);
+  x.textAlign='right';x.font='800 56px '+F;x.fillText('¥'+yen(r.fare),W-90,y+4);
+  // 社印
+  x.save();x.translate(W-150,y+95);x.rotate(-.15);x.strokeStyle='#d32f2f';x.lineWidth=4;
+  x.beginPath();x.arc(0,0,46,0,Math.PI*2);x.stroke();x.fillStyle='#d32f2f';x.textAlign='center';
+  x.font='800 22px '+F;x.fillText('ハヤヤス',0,-4);x.fillText('交通',0,24);x.restore();
+  x.textAlign='left';x.fillStyle='#777';x.font='500 18px '+F;
+  x.fillText('ご乗車ありがとうございました',90,y+90);x.fillText('※架空のタクシー会社です',90,y+118);
+  return new Promise(res=>c.toBlob(b=>res({blob:b,url:c.toDataURL('image/png')}),'image/png'));
+}
+async function shareReceipt(){
+  msg('レシート画像を作っています…');
+  const {blob}=await drawReceipt();
+  const file=new File([blob],fileName(),{type:'image/png'});
+  // Safariで直接開いたときはiPhoneの共有シートへ
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({files:[file],title:'ハヤヤス交通 領収書',text:'合計 ¥'+yen(receipt.fare)});
+      msg('共有しました。');return;
+    }
+  }catch(e){if(e&&e.name==='AbortError'){msg('');return}}
+  // Claudeアプリの中では、保存の確認→共有シート
+  if(dl){
+    try{await dl.save({filename:fileName(),data:blob});msg('共有メニューに渡しました。');return}
+    catch(e){if(e&&e.code==='declined'){msg('キャンセルしました。');return}}
+  }
+  msg('ここでは直接共有できませんでした。下の画像を長押しして「共有」か「写真に保存」を選んでください。');
+  showImage();
+}
+async function copyReceipt(){
+  try{await navigator.clipboard.writeText(receiptPlain());msg('レシートの文字をコピーしました。LINEなどに貼り付けできます。')}
+  catch(e){msg('コピーできませんでした。画像を長押しで共有してください。');showImage()}
+}
+async function showImage(){
+  const {url}=await drawReceipt();
+  const p=$('mPic');p.innerHTML='';const im=new Image();im.src=url;im.alt='ハヤヤス交通の領収書画像';im.className='pic';p.appendChild(im);
+  if(!$('mMsg').textContent)msg('画像を長押しすると、共有や写真への保存ができます。');
 }
 function openModal(html){$('mCard').innerHTML=html;$('modal').classList.add('show');$('mCard').querySelector('button.pri').focus()}
 function closeModal(){$('modal').classList.remove('show')}
