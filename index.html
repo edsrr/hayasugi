@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ハヤヤスメーター</title>
+<meta name="claude:search" content="架空のタクシー会社「ハヤヤス交通」のタクシーメーターです。賃走・支払・空車のボタンで操作し、GPSまたはデモ走行で距離と時間から運賃を計算して、領収書を表示します。黒いパネルに赤く光る料金表示と黄色い社名帯がある、車載メーター風の見た目です。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=M+PLUS+1p:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 車載メーターそのもの。夜の車内でも読める、硬くて頼れる道具
+   IDEA: ダッシュボードに付いた本物のタクシーメーター筐体
+   PICTURE: 赤く光る料金LEDと空車/賃走ランプが画面の主役
+   COLOUR and TYPE: 黒い筐体・タクシーの黄色・LEDの赤と緑／DotGothic16＋M PLUS 1p
+   LAYOUT: 一列。社名帯→ランプ→料金→計器→ボタン→運賃表 */
+:root{color-scheme:dark;--bg:#111214;--body:#1b1c1f;--panel:#050505;--edge:#2c2d31;--ink:#e9e9e9;--mute:#8b8d93;--yel:#ffc400;--red:#ff3d00;--grn:#2bff88}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "M PLUS 1p",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+.wrap{max-width:520px;margin:0 auto;padding:12px max(3vw,10px) 28px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.case{background:linear-gradient(#26272b,#16171a);border-radius:18px;padding:10px;box-shadow:0 18px 40px #0008,inset 0 1px 0 #ffffff1a}
+.brand{display:flex;align-items:center;gap:10px;background:var(--yel);color:#000;border-radius:10px 10px 0 0;padding:10px 14px}
+.brand b{font-size:clamp(22px,6.5vw,30px);font-weight:800;letter-spacing:.02em;flex:1;line-height:1.1}
+.brand small{font-size:13px;font-weight:800;text-align:right;line-height:1.3}
+.check{height:12px;background:conic-gradient(#000 25%,var(--yel) 0 50%,#000 0 75%,var(--yel) 0) 0 0/12px 12px;margin-bottom:10px}
+</style>
+<div class="case">
+<div class="brand"><svg width="40" height="30" viewBox="0 0 40 30" aria-hidden="true"><path d="M15 2h10v5H15z" fill="#000"/><path d="M8 8h24l4 9h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h2z" fill="#000"/><path d="M10 10h8v6H7zM22 10h8l3 6H22z" fill="#ffc400"/><circle cx="10" cy="27" r="3" fill="#ffc400"/><circle cx="30" cy="27" r="3" fill="#ffc400"/></svg><b>ハヤヤス交通</b><small>安い！速い！<br>迎車料金0円</small></div>
+<div class="check"></div>
+
+<style>
+.lamps{display:grid;grid-template-columns:1fr auto;gap:8px}
+.lamp{border-radius:10px;text-align:center;font:800 clamp(30px,10vw,42px)/1.2 "M PLUS 1p",sans-serif;padding:8px;color:#fff;transition:background .25s,box-shadow .25s}
+.lamp.vacant{background:#d50000;box-shadow:0 0 22px #ff000066}
+.lamp.run{background:#00b84a;box-shadow:0 0 22px #00ff6a55}
+.lamp.pay{background:#ffab00;color:#000;box-shadow:0 0 22px #ffab0066}
+.night{display:grid;place-items:center;padding:0 16px;border-radius:10px;background:var(--panel);border:2px solid var(--edge);font-weight:800;font-size:22px;color:#333}
+.night.on{color:var(--yel);text-shadow:0 0 12px #ffc40099}
+</style>
+<div class="lamps"><div id="lamp" class="lamp vacant">空車</div><div id="night" class="night">割増</div></div>
+
+<style>
+.led{margin-top:10px;background:var(--panel);border:2px solid var(--edge);border-radius:12px;padding:10px 14px 12px;background-image:repeating-linear-gradient(0deg,#ffffff05 0 2px,transparent 2px 4px)}
+.led .lab{display:flex;justify-content:space-between;color:var(--mute);font-size:13px}
+#fare{font:clamp(56px,19vw,92px)/1.05 "DotGothic16",monospace;color:var(--red);text-shadow:0 0 18px #ff1744aa,0 0 3px #ff6d00;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#fare.dim{color:#3a0d05;text-shadow:none}
+#next{text-align:right;color:var(--mute);font-size:13px}
+</style>
+<div class="led"><div class="lab"><span>料金</span><span id="mode">GPS 待機中</span></div><div id="fare" class="dim">8,888</div><div id="next">「賃走」を押すとメーターが動きます</div></div>
+
+<style>
+.gauges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.g{background:var(--panel);border:2px solid var(--edge);border-radius:10px;padding:8px 12px}
+.g span{display:block;color:var(--mute);font-size:13px}
+.g b{font:24px/1.2 "DotGothic16",monospace;color:var(--grn);text-shadow:0 0 10px #2bff8866;white-space:nowrap}
+</style>
+<div class="gauges">
+<div class="g"><span>距離</span><b id="dist">0.00 km</b></div>
+<div class="g"><span>時間</span><b id="time">00:00</b></div>
+<div class="g"><span>速度</span><b id="spd">0 km/h</b></div>
+<div class="g"><span>GPS精度</span><b id="acc">---</b></div>
+</div>
+
+<style>
+.btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.btns button{height:76px;border:0;border-radius:12px;font:800 24px "M PLUS 1p",sans-serif;color:#000;box-shadow:0 5px 0 #0009,inset 0 2px 0 #ffffff55;cursor:pointer;touch-action:manipulation}
+.btns button:active{transform:translateY(4px);box-shadow:0 1px 0 #0009}
+.btns button:focus-visible,.sw input:focus-visible+i{outline:3px solid #fff;outline-offset:2px}
+#bStart{background:#00c853}#bPay{background:var(--yel)}#bReset{background:#e53935;color:#fff}
+</style>
+<div class="btns"><button id="bStart">賃走</button><button id="bPay">支払</button><button id="bReset">空車</button></div>
+</div>
+
+<style>
+.opts{display:grid;gap:4px;margin-top:16px}
+.sw{display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 6px;cursor:pointer}
+.sw input{position:absolute;opacity:0}
+.sw i{flex:none;width:52px;height:30px;border-radius:15px;background:#3a3b40;position:relative;transition:background .2s}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw input:checked+i{background:#00c853}.sw input:checked+i::after{transform:translateX(22px)}
+.sw em{font-style:normal;color:var(--mute);font-size:13px;display:block}
+.note{margin:6px 6px 0;padding:10px 12px;border-radius:10px;background:#2a2410;color:#ffe08a;font-size:14px;display:none}
+.note.show{display:block}
+</style>
+<div class="opts">
+<label class="sw"><input type="checkbox" id="swNight" checked><i></i><span>深夜割増を自動で付ける<em>22:00〜翌5:00は2割増</em></span></label>
+<label class="sw"><input type="checkbox" id="swDemo"><i></i><span>デモ走行<em>GPSなしで、加速・走行・信号待ちをくり返します</em></span></label>
+<label class="sw"><input type="checkbox" id="swSound" checked><i></i><span>加算音<em>料金が上がると「ピッ」と鳴ります</em></span></label>
+</div>
+<div id="note" class="note"></div>
+
+<style>
+.tariff{margin-top:16px;border-top:3px solid var(--yel);padding:12px 6px 0}
+.tariff h2{font-size:18px;margin:0 0 6px}
+.tariff table{width:100%;border-collapse:collapse;font-size:15px}
+.tariff td{padding:7px 0;border-bottom:1px solid var(--edge)}
+.tariff td:last-child{text-align:right;white-space:nowrap;font-weight:800;color:var(--yel)}
+.tariff p{color:var(--mute);font-size:13px;margin:8px 0 0}
+</style>
+<section class="tariff">
+<h2>ハヤヤス交通 運賃表</h2>
+<table>
+<tr><td>初乗り（1.2kmまで）</td><td>400円</td></tr>
+<tr><td>以降 300mごと</td><td>50円</td></tr>
+<tr><td>時速10km以下のとき 90秒ごと</td><td>50円</td></tr>
+<tr><td>深夜割増（22:00〜翌5:00）</td><td>2割増</td></tr>
+<tr><td>迎車料金</td><td>0円</td></tr>
+</table>
+<p>※架空のタクシー会社です。実際の運賃とは関係ありません。</p>
+</section>
+</div>
+
+<style>
+.modal{position:fixed;inset:0;background:#000b;display:none;place-items:center;padding:16px;z-index:9}
+.modal.show{display:grid}
+.card{width:min(380px,100%);background:#fbfaf6;color:#111;border-radius:6px;padding:22px 20px;font:15px/1.7 "M PLUS 1p",sans-serif;box-shadow:0 20px 50px #000a;max-height:90vh;overflow:auto}
+.card h3{margin:0;text-align:center;font-size:22px}
+.card .sub{text-align:center;font-size:13px;color:#555;margin-bottom:10px}
+.card dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;border-block:1px dashed #999;padding:10px 0}
+.card dd{margin:0;text-align:right;white-space:nowrap}
+.card .tot{display:flex;justify-content:space-between;font-size:24px;font-weight:800;margin-top:10px}
+.card .row{display:flex;gap:8px;margin-top:16px}
+.card button{flex:1;height:48px;border-radius:10px;border:2px solid #111;background:#fff;font:800 16px "M PLUS 1p",sans-serif;cursor:pointer}
+.card button.pri{background:#111;color:#ffc400}
+</style>
+<div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+<div class="card" id="mCard"></div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const F={base:400,baseM:1200,step:50,stepM:300,slowSec:90,slowKmh:10,night:1.2};
+const S={state:'vacant',dist:0,slow:0,start:0,startClock:0,speed:0,acc:null,last:null,lastFix:0,lastFare:0,demoT:0,gps:'wait'};
+let ac=null;
+
+const eff=()=>S.dist+S.slow/F.slowSec*F.stepM;
+const steps=e=>e<=F.baseM?0:Math.ceil((e-F.baseM)/F.stepM);
+const isNightNow=()=>{const h=new Date().getHours();return h>=22||h<5};
+const night=()=>$('swNight').checked&&isNightNow();
+const fare=()=>{const raw=F.base+steps(eff())*F.step;return night()?Math.round(raw*F.night/10)*10:raw};
+const remain=()=>{const e=eff();if(e<=F.baseM)return F.baseM-e;const r=F.stepM-((e-F.baseM)%F.stepM);return r===F.stepM?0:r};
+const yen=n=>n.toLocaleString('ja-JP');
+const elapsed=()=>S.start?Math.floor((Date.now()-S.start)/1000):0;
+const mmss=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+
+function beep(n){
+  if(!$('swSound').checked)return;
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    if(ac.state==='suspended')ac.resume();
+    for(let i=0;i<n;i++){
+      const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.18;
+      o.type='square';o.frequency.value=1650;g.gain.setValueAtTime(.12,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);
+      o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.13);
+    }
+  }catch(e){}
+}
+
+function render(){
+  const L=$('lamp');
+  L.className='lamp '+({vacant:'vacant',run:'run',pay:'pay'})[S.state];
+  L.textContent=({vacant:'空車',run:'賃走',pay:'支払'})[S.state];
+  $('night').classList.toggle('on',night());
+  const f=$('fare');
+  if(S.state==='vacant'){f.textContent='8,888';f.classList.add('dim');$('next').textContent='「賃走」を押すとメーターが動きます'}
+  else{f.textContent=yen(fare());f.classList.remove('dim');
+    $('next').textContent=S.state==='run'?'次の加算まで あと '+Math.round(remain())+' m':'お支払いをお願いします'}
+  $('dist').textContent=(S.dist/1000).toFixed(2)+' km';
+  $('time').textContent=mmss(elapsed());
+  $('spd').textContent=Math.round(S.speed)+' km/h';
+  const demo=$('swDemo').checked;
+  $('acc').textContent=demo?'デモ':S.acc==null?'---':'±'+Math.round(S.acc)+' m';
+  $('mode').textContent=demo?'デモ走行中':({wait:'GPS 待機中',ok:'GPS 測位中',weak:'GPS 弱い',off:'GPS 使えません'})[S.gps];
+}
+
+function note(msg){const n=$('note');n.textContent=msg;n.classList.toggle('show',!!msg)}
+
+function hav(a,b){
+  const R=6371000,r=x=>x*Math.PI/180;
+  const dLa=r(b.latitude-a.latitude),dLo=r(b.longitude-a.longitude);
+  const h=Math.sin(dLa/2)**2+Math.cos(r(a.latitude))*Math.cos(r(b.latitude))*Math.sin(dLo/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+
+function onPos(p){
+  if($('swDemo').checked)return;
+  const c=p.coords;S.acc=c.accuracy;S.lastFix=Date.now();
+  S.gps=c.accuracy<=35?'ok':'weak';note('');
+  if(c.accuracy>35){render();return}
+  const cur={latitude:c.latitude,longitude:c.longitude,t:p.timestamp};
+  if(!S.last){S.last=cur;render();return}
+  const d=hav(S.last,cur),dt=(cur.t-S.last.t)/1000,calc=dt>0?d/dt*3.6:0;
+  S.speed=(c.speed!=null&&c.speed>=0)?c.speed*3.6:calc;
+  if(d>Math.max(3,c.accuracy*.5)&&calc<200){if(S.state==='run')S.dist+=d;S.last=cur}
+  render();
+}
+function onErr(e){
+  S.gps='off';
+  note(e&&e.code===1
+    ?'この画面では位置情報が使えません（許可されていないか、表示している場所がGPSを止めています）。「デモ走行」で動きを試せます。'
+    :'GPSの電波を受け取れませんでした。屋外で試すか、「デモ走行」を使ってください。');
+  render();
+}
+function startGps(){
+  if(!('geolocation' in navigator)){onErr({code:1});return}
+  try{navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000})}catch(e){onErr({code:1})}
+}
+
+function demoStep(){
+  S.demoT++;const c=S.demoT%70;
+  S.speed=c<10?c*5:c<50?45+8*Math.sin(S.demoT/4):c<58?(58-c)*5:0;
+  if(S.state==='run')S.dist+=S.speed/3.6;
+}
+
+function tick(){
+  if($('swDemo').checked)demoStep();
+  else if(S.lastFix&&Date.now()-S.lastFix>5000)S.speed=0;
+  if(S.state==='run'){
+    if(S.speed<=F.slowKmh)S.slow++;
+    const f=fare();if(f>S.lastFare){beep(1);S.lastFare=f}
+  }
+  render();
+}
+
+let lock=null;
+async function keepAwake(){try{if('wakeLock' in navigator)lock=await navigator.wakeLock.request('screen')}catch(e){}}
+
+function startRide(){
+  if(S.state==='run')return;
+  Object.assign(S,{state:'run',dist:0,slow:0,start:Date.now(),startClock:Date.now(),last:null});
+  S.lastFare=fare();beep(2);keepAwake();render();
+}
+function pay(){
+  if(S.state!=='run'){note('賃走中ではありません。');setTimeout(()=>note(''),1800);return}
+  S.state='pay';S.payClock=Date.now();S.payElapsed=elapsed();S.start=0;
+  beep(3);render();showReceipt();
+}
+function doReset(){
+  Object.assign(S,{state:'vacant',dist:0,slow:0,start:0,lastFare:0});
+  closeModal();beep(1);render();
+}
+function reset(){
+  if(S.state!=='run'){doReset();return}
+  openModal(`<h3 id="mTitle">賃走中です</h3><p>メーターを空車に戻しますか？いまの料金は消えます。</p>
+  <div class="row"><button id="mNo">キャンセル</button><button class="pri" id="mYes">空車にする</button></div>`);
+  $('mNo').onclick=closeModal;$('mYes').onclick=doReset;
+}
+
+const fmt=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}/${p(d.getMonth()+1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`};
+function showReceipt(){
+  const s=S.payElapsed;
+  openModal(`<h3 id="mTitle">領 収 書</h3><div class="sub">ハヤヤス交通　〜安い！速い！〜</div>
+  <dl><dt>乗車</dt><dd>${fmt(S.startClock)}</dd><dt>降車</dt><dd>${fmt(S.payClock)}</dd>
+  <dt>距離</dt><dd>${(S.dist/1000).toFixed(2)} km</dd><dt>時間</dt><dd>${Math.floor(s/60)}分${String(s%60).padStart(2,'0')}秒</dd>
+  <dt>迎車料金</dt><dd>0円</dd>${night()?'<dt>深夜割増</dt><dd>2割増</dd>':''}</dl>
+  <div class="tot"><span>合計</span><span>¥${yen(fare())}</span></div>
+  <div class="sub" style="margin-top:8px">※架空のタクシー会社です</div>
+  <div class="row"><button id="mClose">閉じる</button><button class="pri" id="mVac">空車にする</button></div>`);
+  $('mClose').onclick=closeModal;$('mVac').onclick=doReset;
+}
+function openModal(html){$('mCard').innerHTML=html;$('modal').classList.add('show');$('mCard').querySelector('button.pri').focus()}
+function closeModal(){$('modal').classList.remove('show')}
+$('modal').onclick=e=>{if(e.target.id==='modal')closeModal()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
+
+$('bStart').onclick=startRide;$('bPay').onclick=pay;$('bReset').onclick=reset;
+$('swNight').onchange=render;
+$('swDemo').onchange=e=>{S.demoT=0;S.speed=0;if(e.target.checked)note('');else if(S.gps==='off')onErr({code:1});render()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.state==='run')keepAwake()});
+
+startGps();render();setInterval(tick,1000);
+}
+</script>
+</body>
+</html>
